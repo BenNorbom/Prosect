@@ -224,3 +224,98 @@ test('dissection: the target glows; a wrong name shows the answer green and the 
   expect(glowing2, `next dissection target ${t2} glows`).toBeGreaterThan(0)
   await app.close()
 })
+
+test('Enter alone: submits a typed answer, then moves on, wherever the focus is', async () => {
+  test.setTimeout(300000)
+  const { app, page } = await launch()
+  await page.getByTestId('nav-lessons').click()
+  await page.evaluate(() => (window as any).__openLesson('ul.arm_forearm_bones'))
+  await page.waitForFunction(() => (window as any).__lessonSteps?.(), null, { timeout: 120000, polling: 250 })
+  const steps: any[] = await page.evaluate(() => (window as any).__lessonSteps())
+  const stepNo = page.locator('.lesson-card').getByText(/^Step \d+ \//)
+  const onStep = (i: number) => expect(stepNo).toHaveText(`Step ${i + 1} / ${steps.length}`)
+
+  // a slide, with the focus on a toolbar button clicked earlier: one Enter, one step
+  await page.getByRole('button', { name: 'Re-center' }).click()
+  await page.keyboard.press('Enter')
+  await onStep(1)
+
+  // a typed question: the first Enter submits and stays, the second moves on
+  const q = steps.findIndex((s) => s.kind === 'check' && s.type === 'name')
+  expect(q).toBeGreaterThan(0)
+  await page.evaluate((i) => (window as any).__lessonGo(i), q)
+  const box = page.getByPlaceholder('Type the name…')
+  await expect(box).toBeFocused()
+  await box.fill(await page.evaluate((id) => (window as any).__fmaNameOf(id), steps[q].id))
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.lesson-card .feedback.good')).toBeVisible()
+  await onStep(q)
+  await page.keyboard.press('Enter')
+  await onStep(q + 1)
+
+  // dissection: type, Enter, Enter, and the next box is ready to type in
+  await page.evaluate((i) => (window as any).__lessonGo(i), steps.findIndex((s) => s.kind === 'dissect'))
+  for (let n = 0; n < 2; n++) {
+    await expect(box).toBeFocused({ timeout: 15000 })
+    const target = await page.evaluate(() => (window as any).__lessonStep().target)
+    await box.fill(await page.evaluate((id) => (window as any).__fmaNameOf(id), target))
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.lesson-card .feedback.good')).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.lesson-card .feedback')).toHaveCount(0)
+  }
+  await app.close()
+})
+
+test('Enter alone in a practice drill: next question, check pin labels, finish', async () => {
+  test.setTimeout(300000)
+  const { app, page, errors } = await launch()
+  await page.getByTestId('nav-lessons').click()
+  await page.getByTestId('category-bones').locator('summary').click()
+  await page.locator('.card', { hasText: 'Carpal bones' }).getByRole('button', { name: 'Practice only' }).click()
+  const counter = page.getByText(/^Question \d+ \/ \d+$/)
+  await expect(counter).toBeVisible({ timeout: 120000 })
+  const total = Number((await counter.textContent())!.split('/')[1])
+  const box = page.getByPlaceholder('Type the name…')
+  const prompt = page.locator('.quiz .prompt')
+  const feedback = page.locator('.quiz .feedback')
+  let typedQuestions = 0
+  for (let n = 1; n <= total; n++) {
+    await expect(counter).toHaveText(`Question ${n} / ${total}`)
+    await expect(prompt).toBeVisible()
+    const text = (await prompt.textContent())!
+    if (text.startsWith('Name the')) {
+      // the box has the focus without a click, also straight after another typed question
+      await expect(box).toBeFocused()
+      await box.fill('not a bone')
+      await page.keyboard.press('Enter')
+      await expect(feedback).toBeVisible()
+      await expect(counter).toHaveText(`Question ${n} / ${total}`)
+      typedQuestions++
+    } else if (text.startsWith('Click the')) {
+      // any answer will do: click whatever is in view
+      await page.waitForTimeout(1500)
+      const files = await page.evaluate(() => [...(window as any).__av.registry].filter(([, m]: any) => m.visible && m.userData.pickable).map(([f]: any) => f))
+      for (let a = 0; a < 4 && !(await feedback.count()); a++) {
+        await page.waitForTimeout(900)
+        await clickFiles(page, files)
+      }
+      await expect(feedback).toBeVisible()
+    } else {
+      const words = page.locator('.wordbank .word')
+      await expect(words.first()).toBeVisible({ timeout: 30000 })
+      const count = await words.count()
+      for (let k = 0; k < count; k++) {
+        await words.nth(k).click()
+        await page.locator(`[data-pin="${k + 1}"]`).click()
+      }
+      await page.keyboard.press('Enter') // check the labels
+      await expect(feedback).toContainText('correct')
+    }
+    await page.keyboard.press('Enter')
+  }
+  expect(typedQuestions).toBeGreaterThan(0)
+  await expect(page.getByRole('button', { name: 'Back to lessons' })).toBeVisible()
+  await app.close()
+  expect(errors.filter((e) => !/DevTools|Autofill/.test(e))).toEqual([])
+})
