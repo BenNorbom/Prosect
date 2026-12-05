@@ -4,7 +4,7 @@ import { FACTS } from '@shared/facts'
 import { STRUCTURE_FACTS, factLabels, fromQuestion } from '@shared/structureFacts'
 import { SYSTEM_BY_ID, type System } from '@shared/systems'
 import { bonesInText } from '@shared/attachmentBones'
-import { planLesson, planReview, type Step } from '@shared/lessonPlan'
+import { currentStreak, makeTypePicker, masteryGoal, mastered, nextQuizTarget, planLesson, planReview, type CheckType, type QuizAnswer, type Step } from '@shared/lessonPlan'
 import { Viewer, type StyleFn, type StyleMode, type ViewerHandle } from '../viewer/Viewer'
 import { MESHES, STRUCTURES, UNIT_OF_STRUCTURE, bboxOf, matcher, meshesOf, sidesOf, sourceNote, type Side } from '../data/catalog'
 import { useApp } from '../state/store'
@@ -13,7 +13,6 @@ import { nerveLabel } from '../ui/FactsCard'
 import { WordOrigins } from '../ui/WordOrigins'
 import { useEnterKey } from '../ui/useEnterKey'
 
-const PASS = 0.8
 type Exposure = Record<string, { exposed: number; occluder?: string; occludedBy: number }>
 type Feedback = { ok: boolean; text: string; good?: string[]; bad?: string[] } | null
 
@@ -49,6 +48,7 @@ export function GuidedLesson({
   const answer = useApp((s) => s.answer)
   const completeLesson = useApp((s) => s.completeLesson)
   const nameMode = useApp((s) => s.progress.settings.nameItMode)
+  const streakSetting = useApp((s) => s.progress.settings.masteryStreak)
   const ids = useMemo(() => lesson.structures.filter((id) => STRUCTURES[id]), [lesson])
   // bone lessons: bones only, the lesson's own glowing. (Every lesson teaches one kind of structure since v1.4.0;
   // a ligament or cartilage in a bone lesson would still be styled with the bones rather than as context.)
@@ -60,6 +60,8 @@ export function GuidedLesson({
   const side: Side = lesson.view === 'left' ? 'left' : 'right'
   const filesOf = useCallback((id: string) => (sidesOf(id).includes(side) ? meshesOf(id, side) : meshesOf(id, sidesOf(id)[0])), [side])
   const allFiles = useMemo(() => ids.flatMap((id) => meshesOf(id)), [ids])
+  // the end quiz keeps asking until this many are right in a row (and nothing missed is left unanswered)
+  const goal = masteryGoal(ids.length, streakSetting)
 
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [exposure, setExposure] = useState<Exposure>({})
@@ -73,6 +75,10 @@ export function GuidedLesson({
   const [feedback, setFeedback] = useState<Feedback>(null)
   const [typed, setTyped] = useState('')
   const [score, setScore] = useState({ correct: 0, total: 0 })
+  /** answers in the end-of-lesson quiz, in order (decides when the lesson is mastered) */
+  const [quiz, setQuiz] = useState<QuizAnswer[]>([])
+  /** picks question types for the extra quiz questions (set when the lesson is planned) */
+  const pickType = useRef<((id: string) => CheckType) | null>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [target, setTarget] = useState<string | null>(null)
   // structures covering this step's target from the camera: drawn see-through so the target can be seen
@@ -120,7 +126,12 @@ export function GuidedLesson({
       if (!alive) return
       setExposure(ex)
       const planOpts = { nameOf: nm, canFind: (id: string) => (ex[id]?.exposed ?? 1) >= 0.12, hasFacts: (id: string) => !!FACTS[id], hasFrom: (id: string) => !!STRUCTURE_FACTS[id]?.from }
-      setSteps(dissectOnly ? [{ kind: 'dissect' }, { kind: 'summary' }] : reviewMode ? planReview(order, planOpts) : planLesson(order, planOpts))
+      const planned: Step[] = dissectOnly ? [{ kind: 'dissect' }, { kind: 'summary' }] : reviewMode ? planReview(order, planOpts) : planLesson(order, planOpts)
+      // carry on each structure's question type from the planned quiz, so an extra question doesn't repeat it
+      const seed = new Map<string, CheckType>()
+      for (const st of planned) if (st.kind === 'check') seed.set(st.id, st.type)
+      pickType.current = makeTypePicker(planOpts, seed)
+      setSteps(planned)
     })()
     return () => {
       alive = false
@@ -247,6 +258,7 @@ export function GuidedLesson({
   const record = (id: string, skill: 'identify' | 'locate' | 'facts', ok: boolean, spelling = false) => {
     answer(id, skill, ok, Date.now() - t0.current, spelling)
     setScore((s) => ({ correct: s.correct + (ok ? 1 : 0), total: s.total + 1 }))
+    if (step?.kind === 'check' && step.final) setQuiz((q) => [...q, { id, ok }])
   }
 
   // ---------- answering ----------
@@ -355,6 +367,12 @@ export function GuidedLesson({
       }
       return
     }
+    // end quiz: until the lesson is mastered, ask another question before moving on to the dissection
+    if (step?.kind === 'check' && step.final && !(steps[si + 1]?.kind === 'check' && (steps[si + 1] as { final?: boolean }).final) && !mastered(quiz, ids, goal)) {
+      const id = nextQuizTarget(ids, quiz)
+      const extra: Step = { kind: 'check', type: pickType.current?.(id) ?? 'name', id, final: true }
+      setSteps([...steps.slice(0, si + 1), extra, ...steps.slice(si + 1)])
+    }
     if (si + 1 < steps.length) {
       // clear the answer in the same render as the step change: the next typed question's box must be enabled
       // when it appears, or it cannot take the keyboard focus
@@ -369,7 +387,7 @@ export function GuidedLesson({
     if (step?.kind === 'summary' && !finished) {
       setFinished(true)
       const s = score.total ? score.correct / score.total : 0
-      if (s >= PASS && !dissectOnly) completeLesson(lesson.id, s)
+      if (!dissectOnly && mastered(quiz, ids, goal)) completeLesson(lesson.id, s)
     }
   }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -380,6 +398,7 @@ export function GuidedLesson({
     w.__lessonSteps = () => steps
     w.__lessonGo = (i: number) => setSi(i)
     w.__lessonSee = () => ({ see: see.si, ids: [...see.ids] })
+    w.__lessonQuiz = () => ({ goal, streak: currentStreak(quiz), answers: quiz })
     w.__lessonTargetFiles = () => (step && (step.kind === 'introduce' || step.kind === 'check') ? filesOf(step.id) : [])
     w.__nerveAnswer = () => (step?.kind === 'check' && step.type === 'nerve' ? nerveLabel(step.id) : '')
     w.__mcAnswer = () =>
@@ -392,7 +411,7 @@ export function GuidedLesson({
               ? FACTS[step.id]?.o
               : FACTS[step.id]?.i
         : ''
-  }, [step, target, see, si])
+  }, [step, target, see, si, quiz, goal])
 
   // ---------- rendering ----------
   const totalSteps = steps?.length ?? 1
@@ -431,7 +450,7 @@ export function GuidedLesson({
             {reviewMode ? (
               <>
                 <p>
-                  Review of all {ids.length} {isBones ? 'bones' : isSoft ? kindWord : 'structures'} in this lesson. Questions come in a random order, not the order you learned them, then you dissect the region.
+                  Review of all {ids.length} {isBones ? 'bones' : isSoft ? kindWord : 'structures'} in this lesson. Questions come in a random order, not the order you learned them, and keep coming until you get {goal} right in a row. Then you dissect the region.
                 </p>
                 <p className="muted small">Your answers update your daily review schedule.</p>
               </>
@@ -444,7 +463,7 @@ export function GuidedLesson({
                   : `We'll build this region up on the skeleton, deepest muscle first. As each muscle appears, its origin bones glow green and its insertion bones glow purple.`}
             </p>
             )}
-            {!reviewMode && <p className="muted small">Quick checks come along the way (on any structure so far, in random order). After the last structure there is a shuffled quiz on all of them, then a dissection: you name each outermost structure to peel it away.</p>}
+            {!reviewMode && <p className="muted small">Quick checks come along the way (on any structure so far, in random order). After the last structure there is a shuffled quiz on all of them that keeps going until you get {goal} right in a row (anything you miss comes back), then a dissection: you name each outermost structure to peel it away.</p>}
             {lesson.note && <div className="card small">{lesson.note}</div>}
           </>
         )}
@@ -455,7 +474,15 @@ export function GuidedLesson({
 
         {step?.kind === 'check' && (
           <>
-            <div className="eyebrow">{step.final ? 'Quiz' : 'Quick check'}</div>
+            <div className="eyebrow">
+              {step.final ? (
+                <>
+                  Quiz <span className="streak" data-testid="quiz-streak">· {Math.min(currentStreak(quiz), goal)} / {goal} in a row</span>
+                </>
+              ) : (
+                'Quick check'
+              )}
+            </div>
             {step.type === 'find' && (
               <h3>
                 Click the <span className="accent">{lower(step.id)}</span>
@@ -542,12 +569,12 @@ export function GuidedLesson({
 
         {step?.kind === 'summary' && (
           <>
-            <div className="eyebrow">Lesson complete</div>
-            <h2>{score.total ? Math.round((100 * score.correct) / score.total) : 0}% correct</h2>
+            <div className="eyebrow">{dissectOnly ? 'Dissection done' : 'Lesson complete'}</div>
+            <h2>{dissectOnly ? `${score.total ? Math.round((100 * score.correct) / score.total) : 0}% correct` : `${goal} in a row`}</h2>
             <p className="muted">
-              {score.total && score.correct / score.total >= PASS
-                ? 'Lesson completed. These structures are now in your daily review, scheduled by how well you knew them.'
-                : `You need ${Math.round(PASS * 100)}% to complete the lesson. Your answers still count toward review — run it again when you're ready.`}
+              {dissectOnly
+                ? "Dissect on its own doesn't complete a lesson: Start does, once its quiz is mastered. Your answers still count toward review."
+                : `Mastered: ${goal} right in a row, with every structure answered correctly (${score.total ? Math.round((100 * score.correct) / score.total) : 0}% of all answers in the lesson). These structures are now in your daily review, scheduled by how well you knew them.`}
             </p>
             {lesson.note && <div className="card small">{lesson.note}</div>}
             <div className="col" style={{ marginTop: 10 }}>

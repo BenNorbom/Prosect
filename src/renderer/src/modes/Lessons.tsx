@@ -9,7 +9,6 @@ import { FactsCard } from '../ui/FactsCard'
 import { GuidedLesson } from './GuidedLesson'
 import { useEnterKey } from '../ui/useEnterKey'
 
-const PASS = 0.8
 const GROUPS = lessonsByCategory()
 // Which categories are expanded. Closed when the app starts; remembered while it runs, so coming back
 // from a lesson shows the list the way you left it.
@@ -20,7 +19,6 @@ export function Lessons({ startLessonId, onStarted }: { startLessonId?: string |
   const [phase, setPhase] = useState<'guided' | 'review' | 'dissect' | 'tour' | 'drill' | 'pins' | 'result'>('guided')
   const [result, setResult] = useState<DrillResult | null>(null)
   const progress = useApp((s) => s.progress)
-  const completeLesson = useApp((s) => s.completeLesson)
 
   useEffect(() => {
     if (startLessonId) {
@@ -77,8 +75,7 @@ export function Lessons({ startLessonId, onStarted }: { startLessonId?: string |
         questions={questions}
         onExit={() => setActive(null)}
         onDone={(r) => {
-          const score = r.total ? r.correct / r.total : 0
-          if (score >= PASS) completeLesson(active.id, score)
+          // practice never completes a lesson: only the lesson's own quiz, once mastered, does
           setResult(r)
           setPhase('result')
         }}
@@ -92,9 +89,9 @@ export function Lessons({ startLessonId, onStarted }: { startLessonId?: string |
         <div className="card col" style={{ maxWidth: 520 }}>
           <h2>{Math.round(score * 100)}% correct</h2>
           <p className="muted">
-            {score >= PASS
-              ? 'Lesson complete. These structures are now in your daily review, scheduled by how well you knew them.'
-              : `You need ${Math.round(PASS * 100)}% to complete the lesson. Review the tour and try again — your answers still count toward review.`}
+            {lessonRecord(progress.lessons, active)
+              ? 'Your answers count toward your daily review.'
+              : "Practice counts toward your daily review but doesn't complete the lesson: the lesson itself does, once you get its quiz right enough times in a row."}
           </p>
           <div className="row">
             <button onClick={() => setPhase('review')}>Review (shuffled)</button>
@@ -114,7 +111,7 @@ export function Lessons({ startLessonId, onStarted }: { startLessonId?: string |
     <div className="page">
       <h1>Lessons</h1>
       <p className="muted">
-        <b>Start</b> builds the region up on the skeleton one structure at a time — origins glow green, insertions purple — with quick checks along the way and a dissection at the end. <b>Dissect</b> jumps straight to peeling the region apart; <b>Practice only</b> is a fast mixed drill. Score 80% in the full lesson to complete it. Once a lesson is complete, <b>Review</b> skips the build-up and quizzes every structure in a random order; <b>Relearn</b> replays the full lesson.
+        <b>Start</b> builds the region up on the skeleton one structure at a time — origins glow green, insertions purple — with quick checks along the way and a dissection at the end. <b>Dissect</b> jumps straight to peeling the region apart; <b>Practice only</b> is a fast mixed drill. A lesson is complete once its end quiz is mastered: it keeps asking, bringing back anything you miss, until you get 10 right in a row (fewer in small lessons; change the number in Settings). Once a lesson is complete, <b>Review</b> skips the build-up and quizzes every structure in a random order; <b>Relearn</b> replays the full lesson.
       </p>
       {GROUPS.map((c) => {
         const lessons = c.regions.flatMap((r) => r.lessons)

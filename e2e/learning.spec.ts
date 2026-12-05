@@ -30,7 +30,7 @@ async function clickStructure(page: Page, structureName: string) {
   return pt
 }
 
-test('lesson: tour → find/name/pins drill → completion saved and survives restart', async () => {
+test('lesson: find/name/pins drill → answers saved and survive restart (practice does not complete the lesson)', async () => {
   test.setTimeout(600000) // the shoulder lesson grew to 10 muscles (v1.3.0): its drill is now 31 questions
   const first = await launch()
   const { page } = first
@@ -92,14 +92,17 @@ test('lesson: tour → find/name/pins drill → completion saved and survives re
   await first.app.close()
 
   const saved = JSON.parse(fs.readFileSync(path.join(first.userData, 'progress.json'), 'utf8'))
-  expect(saved.lessons['ul.pectoral_shoulder']).toBeTruthy()
-  expect(Object.keys(saved.items).length).toBeGreaterThan(5)
+  // since v1.5.0 only a mastered lesson quiz completes a lesson, never a practice drill
+  expect(saved.lessons['ul.pectoral_shoulder']).toBeFalsy()
+  const itemCount = Object.keys(saved.items).length
+  expect(itemCount).toBeGreaterThan(5)
 
   // relaunch with the same data folder: progress must still be there (simulates an update)
   const second = await launch(first.userData)
   await second.page.getByText('Lessons complete').waitFor()
-  await expect(second.page.locator('.card', { hasText: 'Lessons complete' })).toContainText('1 /')
   await second.page.screenshot({ path: path.join(SHOTS, '19-home-after-restart.png') })
   expect(first.errors.filter((e) => !/DevTools|Autofill/.test(e))).toEqual([])
   await second.app.close()
+  const after = JSON.parse(fs.readFileSync(path.join(first.userData, 'progress.json'), 'utf8'))
+  expect(Object.keys(after.items).length).toBe(itemCount)
 })

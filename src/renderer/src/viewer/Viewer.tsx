@@ -984,6 +984,10 @@ function Rig({ handleRef, registry, pending }: { handleRef: React.Ref<ViewerHand
   // Wheel/touchpad zoom. camera-controls' built-in handler is tuned for mouse wheels: a touchpad pinch
   // (ctrlKey wheel events with tiny deltas) becomes a weak FOV zoom and two-finger scrolls barely move.
   // We handle it ourselves with an exponential dolly; a mouse notch (deltaY≈100) feels exactly as before.
+  // Zoom is centred on the mouse: the camera and its orbit point are both scaled about the surface point under
+  // the pointer, so that point stays exactly where it is on screen (perspective is unchanged by scaling about a
+  // point) and later rotations orbit nearer to it. Off the model, the point is where the pointer's ray crosses
+  // the plane through the orbit point.
   useEffect(() => {
     const c = controls.current
     const el = gl.domElement
@@ -991,6 +995,13 @@ function Rig({ handleRef, registry, pending }: { handleRef: React.Ref<ViewerHand
     const prevWheel = c.mouseButtons.wheel
     c.mouseButtons.wheel = 0 // ACTION.NONE
     const K = 0.01026 // ln(zoom factor) per deltaY unit — matches the old mouse-wheel feel
+    const ray = new THREE.Raycaster()
+    const endCam = (camera as THREE.PerspectiveCamera).clone()
+    const pos = new THREE.Vector3()
+    const tgt = new THREE.Vector3()
+    const fwd = new THREE.Vector3()
+    const plane = new THREE.Plane()
+    const ndc = new THREE.Vector2()
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
       let dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY
@@ -998,8 +1009,27 @@ function Rig({ handleRef, registry, pending }: { handleRef: React.Ref<ViewerHand
       if (e.ctrlKey) dy *= 4
       else if (Math.abs(dy) < 60) dy *= 3
       const lnScale = Math.max(-1.2, Math.min(1.2, dy * K))
-      const end = (c as any)._sphericalEnd?.radius ?? c.distance
-      c.dollyTo(Math.min(6, Math.max(0.05, end * Math.exp(lnScale))), true)
+      // where the camera is heading (a zoom still gliding in counts as done), so quick notches compound smoothly
+      c.getPosition(pos, true)
+      c.getTarget(tgt, true)
+      const dist = pos.distanceTo(tgt)
+      const s = Math.min(6, Math.max(0.05, dist * Math.exp(lnScale))) / dist
+      if (Math.abs(s - 1) < 1e-6) return
+      const rect = el.getBoundingClientRect()
+      ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
+      if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) ndc.set(0, 0)
+      endCam.copy(camera as THREE.PerspectiveCamera)
+      endCam.position.copy(pos)
+      endCam.lookAt(tgt)
+      endCam.updateMatrixWorld()
+      ray.setFromCamera(ndc, endCam)
+      const shown = [...registry.current.values()].filter((m) => m.visible && ((m.material as THREE.Material).opacity ?? 1) > 0.05)
+      const hit = ray.intersectObjects(shown, false)[0]
+      const p = hit ? hit.point : ray.ray.intersectPlane(plane.setFromNormalAndCoplanarPoint(endCam.getWorldDirection(fwd), tgt), new THREE.Vector3())
+      if (!p) return void c.dollyTo(dist * s, true)
+      pos.sub(p).multiplyScalar(s).add(p)
+      tgt.sub(p).multiplyScalar(s).add(p)
+      c.setLookAt(pos.x, pos.y, pos.z, tgt.x, tgt.y, tgt.z, true)
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => {

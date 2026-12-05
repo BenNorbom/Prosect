@@ -36,7 +36,9 @@ test('completed lesson: Review skips the build-up and goes straight to the (shuf
   await page.waitForFunction(() => (window as any).__lessonStep?.()?.kind === 'check')
   const st = await page.evaluate(() => (window as any).__lessonStep())
   expect(st.final).toBe(true)
-  await expect(page.locator('.lesson-card .eyebrow')).toHaveText('Quiz')
+  // 8 carpals: the quiz runs until 10 are right in a row
+  await expect(page.locator('.lesson-card .eyebrow')).toContainText('Quiz')
+  await expect(page.getByTestId('quiz-streak')).toContainText('0 / 10 in a row')
   await app.close()
 })
 

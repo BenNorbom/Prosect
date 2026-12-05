@@ -26,7 +26,7 @@ async function playLesson(page: Page, prefix: string) {
     await page.waitForTimeout(1300)
     await page.screenshot({ path: path.join(SHOTS, `${prefix}-${kind}.png`) })
   }
-  for (let guard = 0; guard < 120; guard++) {
+  for (let guard = 0; guard < 200; guard++) {
     const st = await page.evaluate(() => (window as any).__lessonStep?.())
     if (!st) { await page.waitForTimeout(200); continue }
     if (st.kind === 'summary') break
@@ -86,7 +86,8 @@ async function playLesson(page: Page, prefix: string) {
   }
   await page.waitForTimeout(800)
   await page.screenshot({ path: path.join(SHOTS, `${prefix}-summary.png`) })
-  return (await page.locator('.lesson-card h2').textContent()) ?? ''
+  // the whole summary: '<goal> in a row' and the overall percentage
+  return (await page.locator('.lesson-card').textContent()) ?? ''
 }
 
 test('guided muscle lesson: build-up, checks, contrast, dissection → completed', async () => {
@@ -97,6 +98,7 @@ test('guided muscle lesson: build-up, checks, contrast, dissection → completed
   await page.locator('.card', { hasText: 'Pectoral region, deltoid & rotator cuff' }).getByRole('button', { name: 'Start' }).click()
   const result = await playLesson(page, '40-shoulder')
   console.log('Shoulder lesson:', result)
+  expect(result).toContain('in a row')
   expect(result).toContain('100%')
   await page.waitForTimeout(1500)
   await app.close()
@@ -113,6 +115,7 @@ test('guided bone lesson: carpals with spatial narration', async () => {
   await page.locator('.card', { hasText: 'Carpal bones' }).getByRole('button', { name: 'Start' }).click()
   const result = await playLesson(page, '50-carpals')
   console.log('Carpals lesson:', result)
+  expect(result).toContain('in a row')
   expect(result).toContain('100%')
   await app.close()
 })
@@ -125,6 +128,7 @@ test('guided nerve lesson (Z-Anatomy): terminal branches of the brachial plexus'
   await page.locator('.card', { hasText: 'Terminal branches of the brachial plexus' }).getByRole('button', { name: 'Start' }).click()
   const result = await playLesson(page, '60-brachial-terminal')
   console.log('Brachial plexus lesson:', result)
+  expect(result).toContain('in a row')
   expect(result).toContain('100%')
   await app.close()
   expect(errors.filter((e) => !/DevTools|Autofill/.test(e))).toEqual([])
