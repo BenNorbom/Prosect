@@ -39,6 +39,8 @@ export interface Settings {
   medSchoolStart: string
   nameItMode: 'typed' | 'choice'
   newPerDay: number
+  /** answers in a row the end-of-lesson quiz needs before a lesson is complete */
+  masteryStreak: number
 }
 
 export interface ProgressData {
@@ -59,7 +61,8 @@ export interface ProgressData {
 export const DEFAULT_SETTINGS: Settings = {
   medSchoolStart: '',
   nameItMode: 'typed',
-  newPerDay: 15
+  newPerDay: 15,
+  masteryStreak: 10
 }
 
 export function emptyProgress(now = new Date()): ProgressData {

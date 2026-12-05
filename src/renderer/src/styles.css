@@ -116,6 +116,7 @@ kbd { background: #2a2f3a; border-radius: 4px; padding: 1px 5px; font-size: 11px
 .lesson-card h2 { font-size: 22px; }
 .lesson-card p { margin: 0; line-height: 1.5; }
 .eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 600; }
+.eyebrow .streak { color: var(--muted); }
 .accent { color: #ffc93c; } .accent-b { color: var(--accent); }
 .facts { display: flex; flex-direction: column; gap: 7px; font-size: 13px; line-height: 1.45; }
 .facts b { color: var(--muted); font-weight: 600; margin-right: 4px; }

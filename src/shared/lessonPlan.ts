@@ -71,9 +71,11 @@ export interface PlanOptions {
   maxContrasts?: number
 }
 
-function makeTypePicker(o: PlanOptions) {
+/** Picks a check type per structure, cycling through the kinds and never repeating a structure's last type.
+ *  `seed`: each structure's last type so far (to carry on from a planned quiz). */
+export function makeTypePicker(o: PlanOptions, seed?: Map<string, CheckType>) {
   let typeCursor = 0
-  const lastType = new Map<string, CheckType>()
+  const lastType = new Map<string, CheckType>(seed ?? [])
   return (id: string): CheckType => {
     const facts = o.hasFacts(id)
     const cycle: CheckType[] = facts
@@ -139,7 +141,7 @@ export function planLesson(order: string[], o: PlanOptions): Step[] {
       steps.push({ kind: 'check', type: pickType(target), id: target })
     }
   })
-  // end-of-lesson quiz: every structure once, in a shuffled order
+  // end-of-lesson quiz: every structure once, in a shuffled order (the lesson then asks more until it is mastered)
   for (const id of quizOrder(order, rnd)) steps.push({ kind: 'check', type: pickType(id), id, final: true })
   steps.push({ kind: 'dissect' }, { kind: 'summary' })
   return steps
@@ -155,4 +157,53 @@ export function planReview(order: string[], o: PlanOptions): Step[] {
     { kind: 'dissect' },
     { kind: 'summary' }
   ]
+}
+
+// ---------- mastery: the end quiz keeps going until the lesson is known ----------
+/** Answers in a row needed to complete a lesson (a setting; this is the default). */
+export const DEFAULT_MASTERY_STREAK = 10
+export const MASTERY_STREAK_CHOICES = [5, 10, 15, 20]
+
+/** The streak a lesson of `n` structures asks for: the setting, but at most twice the structures (at least 3),
+ *  so a 2-bone lesson is not 10 repeats of the same two bones. */
+export function masteryGoal(n: number, streak: number = DEFAULT_MASTERY_STREAK): number {
+  return Math.max(1, Math.min(streak, Math.max(3, 2 * n)))
+}
+
+export interface QuizAnswer {
+  id: string
+  ok: boolean
+}
+
+/** Correct answers in a row at the end of the quiz so far. */
+export function currentStreak(history: QuizAnswer[]): number {
+  let k = 0
+  for (let i = history.length - 1; i >= 0 && history[i].ok; i--) k++
+  return k
+}
+
+/** Mastered: `goal` right in a row, and every structure's latest quiz answer right (none still missed). */
+export function mastered(history: QuizAnswer[], ids: string[], goal: number): boolean {
+  if (currentStreak(history) < goal) return false
+  const last = new Map<string, boolean>()
+  for (const a of history) last.set(a.id, a.ok)
+  return ids.every((id) => last.get(id) === true)
+}
+
+/** The next structure to ask about once the first pass is over: a missed one first (but never the question just
+ *  asked, so a miss comes back after at least one other question), otherwise the least-asked, random among ties. */
+export function nextQuizTarget(ids: string[], history: QuizAnswer[], rnd: () => number = Math.random): string {
+  const prev = history.length ? history[history.length - 1].id : null
+  const last = new Map<string, boolean>()
+  const asked = new Map<string, number>()
+  for (const a of history) {
+    last.set(a.id, a.ok)
+    asked.set(a.id, (asked.get(a.id) ?? 0) + 1)
+  }
+  const notPrev = ids.length > 1 ? ids.filter((id) => id !== prev) : ids.slice()
+  const missed = notPrev.filter((id) => last.get(id) === false)
+  const pool = missed.length ? missed : notPrev
+  const min = Math.min(...pool.map((id) => asked.get(id) ?? 0))
+  const lowest = pool.filter((id) => (asked.get(id) ?? 0) === min)
+  return lowest[Math.floor(rnd() * lowest.length)]
 }

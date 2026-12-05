@@ -4,6 +4,7 @@ import { ATTRIBUTION, STRUCTURE_LIST } from '../data/catalog'
 import { describeUpdate, installUpdate, useUpdateStatus } from '../ui/UpdateBanner'
 import { TOKEN_URL, accountsAvailable, connectSync, disconnectSync, syncNow, useSyncStatus } from '../state/sync'
 import { AccountCard, ago } from '../ui/AccountCard'
+import { MASTERY_STREAK_CHOICES } from '@shared/lessonPlan'
 
 export function Settings() {
   const progress = useApp((s) => s.progress)
@@ -35,6 +36,16 @@ export function Settings() {
           <select value={progress.settings.nameItMode} onChange={(e) => set('nameItMode', e.target.value)} style={{ maxWidth: 320 }}>
             <option value="typed">Type the name (recommended — strongest recall)</option>
             <option value="choice">Multiple choice (easier)</option>
+          </select>
+        </label>
+        <label className="col">
+          <span className="muted small">To complete a lesson, its quiz keeps going until you get this many right in a row (small lessons ask for at most twice their size)</span>
+          <select value={progress.settings.masteryStreak} onChange={(e) => set('masteryStreak', Number(e.target.value))} style={{ maxWidth: 320 }} data-testid="mastery-streak">
+            {MASTERY_STREAK_CHOICES.map((n) => (
+              <option key={n} value={n}>
+                {n} in a row{n === 10 ? ' (default)' : ''}
+              </option>
+            ))}
           </select>
         </label>
       </div>
