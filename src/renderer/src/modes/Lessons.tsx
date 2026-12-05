@@ -7,6 +7,7 @@ import { Drill, buildQuestions, type DrillResult } from './Drill'
 import { mastery } from '../learning/scheduler'
 import { FactsCard } from '../ui/FactsCard'
 import { GuidedLesson } from './GuidedLesson'
+import { useEnterKey } from '../ui/useEnterKey'
 
 const PASS = 0.8
 const GROUPS = lessonsByCategory()
@@ -240,6 +241,8 @@ function Tour({ lesson, onExit, onPractice }: { lesson: Lesson; onExit(): void; 
     }, 60)
     return () => clearTimeout(t)
   }, [i]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEnterKey(i < ids.length - 1 ? () => setI(i + 1) : onPractice)
 
   const s = cur ? STRUCTURES[cur] : null
   return (

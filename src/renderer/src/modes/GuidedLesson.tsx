@@ -11,6 +11,7 @@ import { useApp } from '../state/store'
 import { relationSentence } from '../learning/relations'
 import { nerveLabel } from '../ui/FactsCard'
 import { WordOrigins } from '../ui/WordOrigins'
+import { useEnterKey } from '../ui/useEnterKey'
 
 const PASS = 0.8
 type Exposure = Record<string, { exposed: number; occluder?: string; occludedBy: number }>
@@ -354,7 +355,13 @@ export function GuidedLesson({
       }
       return
     }
-    if (si + 1 < steps.length) setSi(si + 1)
+    if (si + 1 < steps.length) {
+      // clear the answer in the same render as the step change: the next typed question's box must be enabled
+      // when it appears, or it cannot take the keyboard focus
+      setFeedback(null)
+      setTyped('')
+      setSi(si + 1)
+    }
   }
 
   // complete lesson when the summary is reached
@@ -394,6 +401,7 @@ export function GuidedLesson({
   const canContinue =
     !!step &&
     (step.kind === 'overview' || step.kind === 'introduce' || step.kind === 'contrast' || (step.kind === 'check' && answered) || (step.kind === 'dissect' && (answered || (!target && !finding))))
+  useEnterKey(canContinue ? next : null)
 
   return (
     <div className="workspace lesson-layout">
@@ -460,6 +468,7 @@ export function GuidedLesson({
             {step.type === 'from' && <h3>{fromQuestion(STRUCTURES[step.id].system)}</h3>}
             {step.type === 'name' && (nameMode === 'typed' ? (
               <form
+                key={si}
                 className="row"
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -562,7 +571,7 @@ export function GuidedLesson({
             <span className="muted small">
               Step {si + 1} / {totalSteps}
             </span>
-            <button className="primary" autoFocus={canContinue} disabled={!canContinue} onClick={next} data-testid="lesson-next">
+            <button className="primary" disabled={!canContinue} onClick={next} data-testid="lesson-next">
               {step.kind === 'overview' ? 'Start' : 'Continue →'}
             </button>
           </div>

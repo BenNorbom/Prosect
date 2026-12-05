@@ -5,6 +5,7 @@ import { useApp } from '../state/store'
 import type { View } from '@shared/curriculum'
 import { FACTS } from '@shared/facts'
 import { nerveLabel } from '../ui/FactsCard'
+import { useEnterKey } from '../ui/useEnterKey'
 
 export type Question =
   | { type: 'find'; id: string }
@@ -202,7 +203,14 @@ export function Drill({ title, pool, context, view, questions, onDone, onExit }:
 
   const next = () => {
     if (qi + 1 >= questions.length) onDone(score)
-    else setQi(qi + 1)
+    else {
+      // clear the answer in the same render as the question change: the next typed question's box must be
+      // enabled when it appears, or it cannot take the keyboard focus
+      setFeedback(null)
+      setTyped('')
+      setChecked(false)
+      setQi(qi + 1)
+    }
   }
 
   // ---- Find it ----
@@ -336,6 +344,12 @@ export function Drill({ title, pool, context, view, questions, onDone, onExit }:
         })
       : []
 
+  // Enter does what the highlighted button would: check the pin labels, or move on
+  const pinsRound = q?.type === 'pins'
+  const readyToCheck = pinsRound && !checked && pinItems.length > 0 && Object.keys(placed).length >= pinItems.length
+  const readyForNext = !!feedback || checked || (pinsRound && laidOut && !pinItems.length)
+  useEnterKey(readyForNext ? next : readyToCheck ? checkPins : null)
+
   if (!q) return null
   return (
     <div className="workspace full">
@@ -378,6 +392,7 @@ export function Drill({ title, pool, context, view, questions, onDone, onExit }:
               <div className="prompt">Name the highlighted structure</div>
               {nameMode === 'typed' ? (
                 <form
+                  key={qi}
                   className="row"
                   onSubmit={(e) => {
                     e.preventDefault()
